@@ -1,0 +1,188 @@
+{% extends 'tasks/base.html' %}
+
+{% block content %}
+<div class="container mt-5">
+    <h2 class="text-primary fw-bold mb-4">My To-Do List</h2>
+
+    <a href="{% url 'task-create' %}" class="btn btn-success mb-4">+ Add Task</a>
+
+    {% if tasks %}
+        <h4 class="mb-3">Pending Tasks</h4>
+        <ul id="pending-tasks" class="list-group mb-4">
+            {% for task in tasks %}
+                {% if not task.complete %}
+                    <li id="task-{{ task.pk }}" class="list-group-item d-flex justify-content-between align-items-center">
+                        <div class="d-flex align-items-center">
+                            <input type="checkbox" class="toggle-complete me-3" data-task-id="{{ task.pk }}">
+                            <div>
+                                <strong>{{ task.title }}</strong><br>
+                                <small>{{ task.description }}</small>
+                            </div>
+                        </div>
+                        <div>
+                            <span class="badge bg-warning text-dark status-label">Pending</span>
+                            <a href="{% url 'task-update' task.pk %}" class="btn btn-sm btn-outline-primary ms-2">Edit</a>
+                            <a href="{% url 'task-delete' task.pk %}" class="btn btn-sm btn-outline-danger ms-1">Delete</a>
+                        </div>
+                    </li>
+                {% endif %}
+            {% endfor %}
+        </ul>
+
+        <h4 class="mb-3">Completed Tasks</h4>
+        <ul id="completed-tasks" class="list-group">
+            {% for task in tasks %}
+                {% if task.complete %}
+                    <li id="task-{{ task.pk }}" class="list-group-item list-group-item-success d-flex justify-content-between align-items-center">
+                        <div>
+                            <strong>{{ task.title }}</strong><br>
+                            <small>{{ task.description }}</small>
+                        </div>
+                        <div>
+                            <span class="badge bg-success status-label">Completed</span>
+                            <a href="{% url 'task-update' task.pk %}" class="btn btn-sm btn-outline-primary ms-2">Edit</a>
+                            <a href="{% url 'task-delete' task.pk %}" class="btn btn-sm btn-outline-danger ms-1">Delete</a>
+                        </div>
+                    </li>
+                {% endif %}
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>No tasks yet. Start by adding one.</p>
+    {% endif %}
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.toggle-complete').forEach(checkbox => {
+        checkbox.addEventListener('change', function() {
+            const taskId = this.dataset.taskId;
+            const isComplete = this.checked;
+
+            fetch(`/task/${taskId}/toggle/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken'),
+                },
+                body: JSON.stringify({complete: isComplete}),
+            })
+            .then(response => {
+                if (!response.ok) throw new Error('Network response was not ok');
+                return response.json();
+            })
+            .then(data => {
+                const taskItem = document.getElementById(`task-${taskId}`);
+
+                if (data.complete) {
+                    // Move task to completed list
+                    // Remove checkbox and update styling
+                    taskItem.classList.add('list-group-item-success');
+                    taskItem.classList.remove('d-flex', 'align-items-center');
+
+                    // Remove the checkbox input
+                    const checkbox = taskItem.querySelector('input.toggle-complete');
+                    if (checkbox) checkbox.remove();
+
+                    // Update badge
+                    const badge = taskItem.querySelector('.status-label');
+                    badge.textContent = 'Completed';
+                    badge.classList.remove('bg-warning', 'text-dark');
+                    badge.classList.add('bg-success');
+
+                    // Update task content container classes
+                    const contentDiv = taskItem.querySelector('div.d-flex');
+                    if(contentDiv) {
+                        // remove d-flex and align-items-center class if exists
+                        contentDiv.classList.remove('d-flex', 'align-items-center');
+                    }
+
+                    // Move the entire <li> to the completed tasks <ul>
+                    document.getElementById('completed-tasks').appendChild(taskItem);
+                } else {
+                    // Move task to pending list
+                    taskItem.classList.remove('list-group-item-success');
+                    taskItem.classList.add('d-flex', 'align-items-center');
+
+                    // Add checkbox back if missing
+                    let checkbox = taskItem.querySelector('input.toggle-complete');
+                    if (!checkbox) {
+                        // Create checkbox input
+                        checkbox = document.createElement('input');
+                        checkbox.type = 'checkbox';
+                        checkbox.className = 'toggle-complete me-3';
+                        checkbox.dataset.taskId = taskId;
+                        checkbox.checked = false;
+
+                        // Add event listener to new checkbox
+                        checkbox.addEventListener('change', function() {
+                            const taskId = this.dataset.taskId;
+                            const isComplete = this.checked;
+                            // You could extract this fetch logic to a function to avoid duplication
+                            fetch(`/task/${taskId}/toggle/`, {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'X-CSRFToken': getCookie('csrftoken'),
+                                },
+                                body: JSON.stringify({complete: isComplete}),
+                            })
+                            .then(response => {
+                                if (!response.ok) throw new Error('Network response was not ok');
+                                return response.json();
+                            })
+                            .then(data => {
+                                // same update logic as above
+                                // but to avoid complexity, reload page or better logic could be added
+                                window.location.reload();
+                            })
+                            .catch(error => {
+                                alert('Error updating task: ' + error.message);
+                                this.checked = !isComplete;
+                            });
+                        });
+                        
+                        // Insert checkbox before the task title div
+                        const containerDiv = taskItem.querySelector('div.d-flex');
+                        if (containerDiv) {
+                            containerDiv.insertBefore(checkbox, containerDiv.firstChild);
+                            containerDiv.classList.add('d-flex', 'align-items-center');
+                        }
+                    }
+
+                    // Update badge
+                    const badge = taskItem.querySelector('.status-label');
+                    badge.textContent = 'Pending';
+                    badge.classList.remove('bg-success');
+                    badge.classList.add('bg-warning', 'text-dark');
+
+                    // Move <li> to pending tasks list
+                    document.getElementById('pending-tasks').appendChild(taskItem);
+                }
+            })
+            .catch(error => {
+                alert('Error updating task: ' + error.message);
+                this.checked = !isComplete;
+            });
+        });
+    });
+});
+
+// CSRF helper function from Django docs
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let cookie of cookies) {
+            cookie = cookie.trim();
+            if (cookie.startsWith(name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+</script>
+
+{% endblock %}
